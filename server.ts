@@ -669,7 +669,36 @@ STRICT RULES:
     }
   });
 
-  // 4. Server-side Supabase Auth routes (in-page modal login without exposing keys to browser)
+  // 4. Server-side Supabase Auth routes & strictly public client config for Google OAuth
+  app.get('/api/auth/public-config', (_req, res) => {
+    const url = (
+      process.env.NEXT_PUBLIC_SUPABASE_URL ||
+      process.env.SUPABASE_URL ||
+      ''
+    ).trim();
+    const anonKey = (
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+
+    if (!url || !anonKey) {
+      return res.status(503).json({
+        error:
+          'Supabase 공개 환경변수가 설정되지 않았습니다. NEXT_PUBLIC_SUPABASE_URL과 공개 키를 확인해 주세요.',
+      });
+    }
+
+    if (!url.startsWith('https://')) {
+      return res.status(500).json({
+        error: 'Supabase URL 형식이 올바르지 않습니다.',
+      });
+    }
+
+    res.json({ url, anonKey });
+  });
+
   app.post('/api/auth/login', async (req, res) => {
     try {
       const email = String(req.body?.email ?? '').trim().toLowerCase();

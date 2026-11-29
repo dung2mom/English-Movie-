@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Info, X } from 'lucide-react';
+import React from 'react';
+import { AlertCircle, ArrowLeft, Loader2, X } from 'lucide-react';
 
 interface AuthLoginCardProps {
   variant?: 'modal' | 'page';
+  isLoading?: boolean;
+  error?: string | null;
   onClose?: () => void;
   onBackToMain?: () => void;
-  onGoogleLogin?: () => void;
+  onGoogleLogin: () => void;
 }
 
 const GoogleLogo: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
@@ -36,20 +38,12 @@ const GoogleLogo: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' })
 
 export const AuthLoginCard: React.FC<AuthLoginCardProps> = ({
   variant = 'modal',
+  isLoading = false,
+  error = null,
   onClose,
   onBackToMain,
   onGoogleLogin,
 }) => {
-  const [noticeVisible, setNoticeVisible] = useState(false);
-
-  const handleGoogleClick = () => {
-    if (onGoogleLogin) {
-      onGoogleLogin();
-    } else {
-      setNoticeVisible(true);
-    }
-  };
-
   return (
     <div className="w-full max-w-md bg-white rounded-3xl border border-[#E2E8F0] shadow-xl overflow-hidden">
       {/* Top Bar */}
@@ -94,27 +88,34 @@ export const AuthLoginCard: React.FC<AuthLoginCardProps> = ({
           </p>
         </div>
 
-        {/* Single Google Login Primary Button */}
+        {/* Single Google OAuth Login Button */}
         <div className="space-y-4">
           <button
             type="button"
-            onClick={handleGoogleClick}
-            className="w-full min-h-[56px] px-6 py-3.5 rounded-2xl border border-[#CBD5E1] bg-white hover:bg-[#F6F8FA] active:scale-[0.99] text-[#1E293B] text-base font-bold shadow-xs flex items-center justify-center gap-3 transition-all"
+            disabled={isLoading}
+            onClick={onGoogleLogin}
+            className="w-full min-h-[56px] px-6 py-3.5 rounded-2xl border border-[#CBD5E1] bg-white hover:bg-[#F6F8FA] active:scale-[0.99] text-[#1E293B] text-base font-bold shadow-xs flex items-center justify-center gap-3 transition-all disabled:opacity-65 disabled:cursor-not-allowed"
           >
-            <GoogleLogo className="w-5 h-5 shrink-0" />
-            <span className="whitespace-nowrap">Google로 계속하기</span>
+            {isLoading ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin text-[#2F6F6B] shrink-0" />
+                <span className="whitespace-nowrap">Google 로그인 연결 중...</span>
+              </>
+            ) : (
+              <>
+                <GoogleLogo className="w-5 h-5 shrink-0" />
+                <span className="whitespace-nowrap">Google로 계속하기</span>
+              </>
+            )}
           </button>
 
-          {noticeVisible && (
+          {error && (
             <div
-              role="status"
-              className="flex items-start gap-2.5 rounded-2xl bg-[#EBF4F3] border border-[#C6DFDC] px-4 py-3.5 text-sm text-[#164240]"
+              role="alert"
+              className="flex items-start gap-2.5 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] px-4 py-3.5 text-sm text-[#991B1B]"
             >
-              <Info className="w-4 h-4 text-[#2F6F6B] shrink-0 mt-0.5" />
-              <span>
-                현재 로그인 화면 디자인 단계입니다. 다음 단계에서 Google OAuth
-                로그인을 연결할 수 있어요.
-              </span>
+              <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+              <span>{error}</span>
             </div>
           )}
         </div>

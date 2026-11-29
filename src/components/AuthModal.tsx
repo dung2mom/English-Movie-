@@ -4,16 +4,22 @@ import { AuthLoginCard } from './AuthLoginCard';
 export interface AuthUser {
   id: string;
   email: string;
+  fullName?: string;
+  avatarUrl?: string;
 }
 
 interface AuthModalProps {
   isOpen: boolean;
+  isLoading: boolean;
+  error: string | null;
   onClose: () => void;
-  onGoogleLogin?: () => void;
+  onGoogleLogin: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
+  isLoading,
+  error,
   onClose,
   onGoogleLogin,
 }) => {
@@ -40,6 +46,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     >
       <AuthLoginCard
         variant="modal"
+        isLoading={isLoading}
+        error={error}
         onClose={onClose}
         onGoogleLogin={onGoogleLogin}
       />

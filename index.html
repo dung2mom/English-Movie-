@@ -23,6 +23,30 @@
     />
   </head>
   <body class="bg-[#F6F8FA] text-[#1E293B] antialiased selection:bg-[#D7EBE9] selection:text-[#164240]">
+    <script>
+      (function () {
+        try {
+          if (
+            window.opener &&
+            window.opener !== window &&
+            (window.location.search.indexOf('code=') !== -1 ||
+              window.location.search.indexOf('error=') !== -1 ||
+              window.location.hash.indexOf('access_token=') !== -1 ||
+              window.location.hash.indexOf('error=') !== -1)
+          ) {
+            window.opener.postMessage(
+              {
+                type: 'SUPABASE_OAUTH_CALLBACK',
+                search: window.location.search,
+                hash: window.location.hash,
+              },
+              window.location.origin
+            );
+            window.close();
+          }
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
