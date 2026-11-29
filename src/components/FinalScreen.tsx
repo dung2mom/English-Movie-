@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  BookmarkCheck,
   CheckCircle2,
   Download,
   FileText,
@@ -25,6 +26,10 @@ interface FinalScreenProps {
   scene: SceneConfig;
   expressions: ExpressionItem[];
   beatAudio: Record<string, BeatAudioClip>;
+  isSavingFilm: boolean;
+  saveFilmMessage: string | null;
+  saveFilmError: string | null;
+  onSaveFilm: () => void;
   onUpdateCreatorName: (name: string) => void;
   onBack: () => void;
   onStartNewFilm: () => void;
@@ -35,6 +40,10 @@ export const FinalScreen: React.FC<FinalScreenProps> = ({
   scene,
   expressions,
   beatAudio,
+  isSavingFilm,
+  saveFilmMessage,
+  saveFilmError,
+  onSaveFilm,
   onUpdateCreatorName,
   onBack,
   onStartNewFilm,
@@ -219,6 +228,38 @@ export const FinalScreen: React.FC<FinalScreenProps> = ({
               <FileText className="w-5 h-5 text-[#475569]" />
               Download Script Table (.txt)
             </button>
+
+            <button
+              type="button"
+              onClick={onSaveFilm}
+              disabled={isSavingFilm}
+              className="w-full inline-flex items-center justify-center gap-2 min-h-[50px] px-5 py-3 rounded-xl border border-[#2F6F6B] bg-[#F2F8F7] hover:bg-[#E4F0EE] text-base font-semibold text-[#164240] transition-colors disabled:opacity-60"
+            >
+              {isSavingFilm ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Saving Film...
+                </>
+              ) : (
+                <>
+                  <BookmarkCheck className="w-5 h-5" />
+                  Save Film to Library
+                </>
+              )}
+            </button>
+
+            {saveFilmMessage && (
+              <p className="flex items-center gap-2 text-sm font-medium text-[#164240]">
+                <CheckCircle2 className="w-4 h-4 text-[#2F6F6B] shrink-0" />
+                {saveFilmMessage}
+              </p>
+            )}
+
+            {saveFilmError && (
+              <p role="alert" className="text-sm text-[#B45309]">
+                {saveFilmError}
+              </p>
+            )}
           </div>
 
           {/* Clean unboxed study summary */}

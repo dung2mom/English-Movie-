@@ -4,6 +4,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  getSupabaseAuthClient,
+  getSupabaseServerClient,
+  isValidUuid,
+  sanitizeSupabaseError,
+} from './src/lib/supabaseServer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -660,6 +666,227 @@ STRICT RULES:
     } catch (err) {
       const formatted = formatApiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // 4. Server-side Supabase Auth routes (in-page modal login without exposing keys to browser)
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      const password = String(req.body?.password ?? '');
+
+      if (!email || !email.includes('@') || email.length > 254) {
+        return res.status(400).json({ error: '올바른 이메일 주소를 입력해 주세요.' });
+      }
+      if (!password || password.length > 128) {
+        return res.status(400).json({ error: '비밀번호를 입력해 주세요.' });
+      }
+
+      const supabase = getSupabaseAuthClient();
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (error || !data.user || !data.session) {
+        return res.status(401).json({
+          error: '이메일 또는 비밀번호가 올바르지 않습니다.',
+        });
+      }
+
+      res.json({
+        user: {
+          id: data.user.id,
+          email: data.user.email || email,
+        },
+        accessToken: data.session.access_token,
+      });
+    } catch (err) {
+      const formatted = sanitizeSupabaseError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/auth/signup', async (req, res) => {
+    try {
+      const email = String(req.body?.email ?? '').trim().toLowerCase();
+      const password = String(req.body?.password ?? '');
+
+      if (!email || !email.includes('@') || email.length > 254) {
+        return res.status(400).json({ error: '올바른 이메일 주소를 입력해 주세요.' });
+      }
+      if (password.length < 6 || password.length > 128) {
+        return res
+          .status(400)
+          .json({ error: '비밀번호는 6자 이상 128자 이하로 입력해 주세요.' });
+      }
+
+      const supabase = getSupabaseAuthClient();
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+      });
+
+      if (error) {
+        return res.status(400).json({
+          error: error.message || '회원가입을 완료할 수 없습니다.',
+        });
+      }
+
+      if (!data.session) {
+        return res.status(201).json({
+          needsEmailConfirmation: true,
+        });
+      }
+
+      res.status(201).json({
+        user: {
+          id: data.user?.id || '',
+          email: data.user?.email || email,
+        },
+        accessToken: data.session.access_token,
+      });
+    } catch (err) {
+      const formatted = sanitizeSupabaseError(err);
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  app.post('/api/auth/logout', async (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  // 5. Supabase Saved Films endpoints (server-side only; keys remain strictly in process.env)
+  const getFilmsClient = (authHeader?: string) => {
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (token) return getSupabaseAuthClient(token);
+    }
+    return getSupabaseServerClient();
+  };
+
+  app.get('/api/films', async (req, res) => {
+    try {
+      const supabase = getFilmsClient(req.headers.authorization);
+      const { data, error } = await supabase
+        .from('cinephrase_films')
+        .select(
+          'id, title, creator_name, style, expressions, scene, storyboard, word_count, created_at'
+        )
+        .order('created_at', { ascending: false })
+        .limit(30);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      res.json({ films: data ?? [] });
+    } catch (err) {
+      const formatted = sanitizeSupabaseError(err);
+      res.status(formatted.status).json({
+        error: formatted.message,
+        needsSchema: Boolean(formatted.needsSchema),
+      });
+    }
+  });
+
+  app.post('/api/films', async (req, res) => {
+    try {
+      const body = req.body as {
+        title?: unknown;
+        creatorName?: unknown;
+        style?: unknown;
+        expressions?: unknown;
+        scene?: unknown;
+        storyboard?: { beats?: Array<{ englishLine?: unknown }> };
+      };
+
+      const title = String(body?.title ?? '').trim().slice(0, 140);
+      const creatorName =
+        String(body?.creatorName ?? 'Student').trim().slice(0, 80) || 'Student';
+      const allowedStyles = ['2d-animation', 'clay', 'watercolor', 'live-action'];
+      const style = allowedStyles.includes(String(body?.style))
+        ? String(body.style)
+        : '2d-animation';
+
+      if (!title) {
+        return res.status(400).json({ error: 'Film title is required.' });
+      }
+      if (!Array.isArray(body?.expressions) || body.expressions.length > 25) {
+        return res.status(400).json({ error: 'Invalid expressions payload.' });
+      }
+      if (
+        !body?.storyboard ||
+        !Array.isArray(body.storyboard.beats) ||
+        body.storyboard.beats.length !== 4
+      ) {
+        return res
+          .status(400)
+          .json({ error: 'A complete 4-beat storyboard is required to save.' });
+      }
+
+      const wordCount = body.storyboard.beats.reduce((sum, b) => {
+        const line = String(b?.englishLine ?? '').trim();
+        return sum + (line ? line.split(/\s+/).filter(Boolean).length : 0);
+      }, 0);
+
+      const supabase = getFilmsClient(req.headers.authorization);
+      const { data, error } = await supabase
+        .from('cinephrase_films')
+        .insert([
+          {
+            title,
+            creator_name: creatorName,
+            style,
+            expressions: body.expressions.slice(0, 25),
+            scene: body.scene && typeof body.scene === 'object' ? body.scene : {},
+            storyboard: body.storyboard,
+            word_count: wordCount,
+          },
+        ])
+        .select(
+          'id, title, creator_name, style, expressions, scene, storyboard, word_count, created_at'
+        )
+        .single();
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      res.status(201).json({ film: data });
+    } catch (err) {
+      const formatted = sanitizeSupabaseError(err);
+      res.status(formatted.status).json({
+        error: formatted.message,
+        needsSchema: Boolean(formatted.needsSchema),
+      });
+    }
+  });
+
+  app.delete('/api/films/:id', async (req, res) => {
+    try {
+      const id = String(req.params.id ?? '').trim();
+      if (!isValidUuid(id)) {
+        return res.status(400).json({ error: 'Invalid film ID.' });
+      }
+
+      const supabase = getFilmsClient(req.headers.authorization);
+      const { error } = await supabase
+        .from('cinephrase_films')
+        .delete()
+        .eq('id', id);
+
+      if (error) {
+        throw new Error(error.message);
+      }
+
+      res.json({ ok: true });
+    } catch (err) {
+      const formatted = sanitizeSupabaseError(err);
+      res.status(formatted.status).json({
+        error: formatted.message,
+        needsSchema: Boolean(formatted.needsSchema),
+      });
     }
   });
 

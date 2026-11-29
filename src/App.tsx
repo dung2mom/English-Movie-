@@ -13,6 +13,12 @@ import { SceneScreen } from './components/SceneScreen';
 import { StoryboardScreen } from './components/StoryboardScreen';
 import { VideoScreen } from './components/VideoScreen';
 import { FinalScreen } from './components/FinalScreen';
+import {
+  SavedFilmRecord,
+  SavedFilmsDrawer,
+} from './components/SavedFilmsDrawer';
+import { AuthModal, AuthUser } from './components/AuthModal';
+import { AuthLoginCard } from './components/AuthLoginCard';
 
 const STEPS: Array<{ id: StepId; label: string; shortLabel: string }> = [
   { id: 'input', label: '1. Expressions', shortLabel: '1. Input' },
@@ -43,6 +49,25 @@ export default function App() {
   const [regeneratingBeatIdx, setRegeneratingBeatIdx] = useState<number | null>(null);
   const [isGeneratingVoices, setIsGeneratingVoices] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
+
+  // Supabase Saved Films state
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [savedFilms, setSavedFilms] = useState<SavedFilmRecord[]>([]);
+  const [isLoadingFilms, setIsLoadingFilms] = useState(false);
+  const [filmsError, setFilmsError] = useState<string | null>(null);
+  const [filmsNeedsSchema, setFilmsNeedsSchema] = useState(false);
+  const [deletingFilmId, setDeletingFilmId] = useState<string | null>(null);
+  const [isSavingFilm, setIsSavingFilm] = useState(false);
+  const [saveFilmMessage, setSaveFilmMessage] = useState<string | null>(null);
+  const [saveFilmError, setSaveFilmError] = useState<string | null>(null);
+
+  // In-page Auth state (held strictly in React memory; never navigates away)
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [isAuthPage, setIsAuthPage] = useState(
+    () => typeof window !== 'undefined' && window.location.pathname === '/auth'
+  );
 
   const validExpressions = useMemo(
     () =>
@@ -263,8 +288,139 @@ export default function App() {
     setStoryboard(null);
     setBeatAudio({});
     setApiError(null);
+    setSaveFilmMessage(null);
+    setSaveFilmError(null);
     setStep('input');
   };
+
+  const fetchSavedFilms = useCallback(async () => {
+    setIsLoadingFilms(true);
+    setFilmsError(null);
+    setFilmsNeedsSchema(false);
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      const res = await fetch('/api/films', { headers });
+      const data = await res.json();
+      if (!res.ok) {
+        setFilmsNeedsSchema(Boolean(data.needsSchema));
+        throw new Error(data.error || 'Could not load saved films.');
+      }
+      setSavedFilms(Array.isArray(data.films) ? data.films : []);
+    } catch (err) {
+      setFilmsError(
+        err instanceof Error ? err.message : 'Could not load saved films.'
+      );
+    } finally {
+      setIsLoadingFilms(false);
+    }
+  }, [authToken]);
+
+  const handleOpenSavedFilms = () => {
+    setDrawerOpen(true);
+    void fetchSavedFilms();
+  };
+
+  const handleSaveCurrentFilm = async () => {
+    if (!storyboard) return;
+    setIsSavingFilm(true);
+    setSaveFilmMessage(null);
+    setSaveFilmError(null);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      const res = await fetch('/api/films', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          title: storyboard.title,
+          creatorName: scene.creatorName.trim() || 'Student',
+          style: scene.style,
+          expressions: validExpressions,
+          scene,
+          storyboard,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.needsSchema) {
+          setFilmsNeedsSchema(true);
+          setFilmsError(data.error);
+          setDrawerOpen(true);
+        }
+        throw new Error(data.error || 'Could not save film.');
+      }
+      setSaveFilmMessage('Saved to your Supabase film library!');
+    } catch (err) {
+      setSaveFilmError(
+        err instanceof Error ? err.message : 'Could not save film.'
+      );
+    } finally {
+      setIsSavingFilm(false);
+    }
+  };
+
+  const handleLoadSavedFilm = (film: SavedFilmRecord) => {
+    if (Array.isArray(film.expressions) && film.expressions.length > 0) {
+      setExpressions(film.expressions);
+    }
+    if (film.scene && typeof film.scene === 'object') {
+      setScene({ ...DEFAULT_SCENE, ...film.scene });
+    }
+    if (film.storyboard && Array.isArray(film.storyboard.beats)) {
+      setStoryboard(film.storyboard);
+      setBeatAudio({});
+      setStep('storyboard');
+    }
+    setSaveFilmMessage(null);
+    setSaveFilmError(null);
+    setDrawerOpen(false);
+  };
+
+  const handleDeleteSavedFilm = async (id: string) => {
+    setDeletingFilmId(id);
+    try {
+      const headers: Record<string, string> = {};
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
+      const res = await fetch(`/api/films/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not delete film.');
+      }
+      setSavedFilms((prev) => prev.filter((f) => f.id !== id));
+    } catch (err) {
+      setFilmsError(
+        err instanceof Error ? err.message : 'Could not delete film.'
+      );
+    } finally {
+      setDeletingFilmId(null);
+    }
+  };
+
+  if (isAuthPage) {
+    return (
+      <div className="min-h-screen bg-[#F6F8FA] text-[#1E293B] flex flex-col items-center justify-center p-4 sm:p-6">
+        <AuthLoginCard
+          variant="page"
+          onBackToMain={() => {
+            window.history.pushState({}, '', '/');
+            setIsAuthPage(false);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F6F8FA] text-[#1E293B] flex flex-col">
@@ -314,14 +470,46 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <button
-            type="button"
-            onClick={handleResetProject}
-            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#2F6F6B] hover:bg-[#245956] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-          >
-            New Film
-          </button>
+          {/* Zone 3: Right-side actions with in-page Login link (no page navigation) */}
+          <div className="flex items-center gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenSavedFilms}
+              className="text-sm font-semibold text-[#526071] hover:text-[#1E293B] transition-colors whitespace-nowrap shrink-0"
+            >
+              Saved Films
+            </button>
+
+            {authUser ? (
+              <div className="flex items-center gap-3 shrink-0">
+                <span className="hidden sm:inline text-sm text-[#526071] max-w-[160px] truncate">
+                  {authUser.email}
+                </span>
+                <a
+                  href="#logout"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    setAuthUser(null);
+                    setAuthToken(null);
+                  }}
+                  className="inline-flex items-center min-h-[40px] px-4 py-2 rounded-xl border border-[#CBD5E1] bg-white hover:bg-[#F6F8FA] text-[#1E293B] text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  로그아웃
+                </a>
+              </div>
+            ) : (
+              <a
+                href="#login"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAuthModalOpen(true);
+                }}
+                className="inline-flex items-center min-h-[40px] px-4 py-2 rounded-xl bg-[#2F6F6B] hover:bg-[#245956] text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              >
+                로그인
+              </a>
+            )}
+          </div>
         </div>
 
         {/* Compact mobile step row (keeps total sticky height <= 15% mobile viewport) */}
@@ -421,6 +609,10 @@ export default function App() {
             scene={scene}
             expressions={validExpressions}
             beatAudio={beatAudio}
+            isSavingFilm={isSavingFilm}
+            saveFilmMessage={saveFilmMessage}
+            saveFilmError={saveFilmError}
+            onSaveFilm={() => void handleSaveCurrentFilm()}
             onUpdateCreatorName={(name) =>
               setScene((prev) => ({ ...prev, creatorName: name }))
             }
@@ -429,6 +621,24 @@ export default function App() {
           />
         )}
       </main>
+
+      <SavedFilmsDrawer
+        isOpen={drawerOpen}
+        films={savedFilms}
+        isLoading={isLoadingFilms}
+        error={filmsError}
+        needsSchema={filmsNeedsSchema}
+        deletingId={deletingFilmId}
+        onClose={() => setDrawerOpen(false)}
+        onRefresh={() => void fetchSavedFilms()}
+        onLoadFilm={handleLoadSavedFilm}
+        onDeleteFilm={(id) => void handleDeleteSavedFilm(id)}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+      />
 
       {/* Clean Quiet Footer */}
       <footer className="border-t border-[#E2E8F0] bg-white">
