@@ -144,11 +144,6 @@ export default function App() {
         const supabase = await getSupabaseBrowserClient();
         if (!active) return;
 
-        const { data } = await supabase.auth.getSession();
-        if (active && data.session) {
-          applySession(data.session);
-        }
-
         const {
           data: { subscription },
         } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -157,6 +152,14 @@ export default function App() {
           }
         });
         unsubscribe = () => subscription.unsubscribe();
+
+        const { data, error } = await supabase.auth.getSession();
+        if (!active) return;
+        if (error) {
+          setAuthError(error.message || '세션을 확인하지 못했습니다.');
+        } else if (data.session) {
+          applySession(data.session);
+        }
       } catch {
         // Keep app usable even if Supabase env vars are not yet configured
       }
